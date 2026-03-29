@@ -1,0 +1,46 @@
+# ─────────────────────────────────────────────────────────────────
+# Prometheus — Scrape Configuration
+# Collects metrics from Kong gateway and all three FastAPI services.
+# ─────────────────────────────────────────────────────────────────
+global:
+  scrape_interval: 15s       # How often to scrape each target
+  evaluation_interval: 15s   # How often to evaluate alerting rules
+  external_labels:
+    env: homelab
+    project: api-homelab
+
+scrape_configs:
+  # ── Prometheus self-monitoring ──────────────────────────────────
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]
+
+  # ── Kong Gateway ────────────────────────────────────────────────
+  # Prometheus plugin exposes metrics on the STATUS port (8100),
+  # NOT the admin port (8001). Requires KONG_STATUS_LISTEN env var.
+  # Key metrics: kong_http_requests_total, kong_request_latency_ms
+  - job_name: kong
+    static_configs:
+      - targets: [kong:8100]
+    metrics_path: /metrics
+
+  # ── Users API ───────────────────────────────────────────────────
+  # prometheus-fastapi-instrumentator exposes /metrics on each
+  # service's own port. Scraped directly, bypassing Kong.
+  # Key metrics: http_requests_total, http_request_duration_seconds
+  - job_name: users-api
+    static_configs:
+      - targets: [users-api:8000]
+    metrics_path: /metrics
+
+  # ── Products API ────────────────────────────────────────────────
+  - job_name: products-api
+    static_configs:
+      - targets: [products-api:8000]
+    metrics_path: /metrics
+
+  # ── Weather Mock ────────────────────────────────────────────────
+  - job_name: weather-mock
+    static_configs:
+      - targets: [weather-mock:8000]
+    metrics_path: /metrics

@@ -1,0 +1,35 @@
+# Secrets — never commit these
+.env
+*.env
+secrets/
+*.key
+*.pem
+*.crt
+*.p12
+id_rsa*
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Docker volumes (if accidentally bind-mounted)
+postgres-data/
+grafana-data/
+prometheus-data/
+loki-data/
+redis-data/
+
+# OS
+.DS_Store
+*.swp
+*.swo
+Thumbs.db
+
+# Logs
+*.log
+logs/

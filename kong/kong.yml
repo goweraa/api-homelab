@@ -1,0 +1,115 @@
+# ─────────────────────────────────────────────────────────────────
+# Kong Gateway — Declarative DB-less Configuration
+# Format: 3.0 (required for Kong 3.x)
+#
+# Reload without restart: docker exec <kong-container> kong reload
+# Validate syntax: make validate-kong
+# ─────────────────────────────────────────────────────────────────
+_format_version: "3.0"
+_transform: true
+
+# ── Services ──────────────────────────────────────────────────────
+# Each service maps to one upstream FastAPI application.
+# Timeouts are in milliseconds.
+services:
+  - name: users-service
+    url: http://users-api:8000
+    connect_timeout: 5000
+    write_timeout: 10000
+    read_timeout: 10000
+
+  - name: products-service
+    url: http://products-api:8000
+    connect_timeout: 5000
+    write_timeout: 10000
+    read_timeout: 10000
+
+  - name: weather-service
+    url: http://weather-mock:8000
+    connect_timeout: 5000
+    write_timeout: 15000   # Higher — chaos endpoints may be slow
+    read_timeout: 15000
+
+# ── Routes ────────────────────────────────────────────────────────
+# strip_path: false preserves the full /api/v1/... prefix so each
+# FastAPI service is also testable directly (bypassing Kong).
+routes:
+  - name: users-route
+    service: users-service
+    paths:
+      - /api/v1/users
+    strip_path: false
+    methods: [GET, POST, PUT, PATCH, DELETE]
+
+  - name: products-route
+    service: products-service
+    paths:
+      - /api/v1/products
+    strip_path: false
+    methods: [GET, POST, PUT, PATCH, DELETE]
+
+  - name: weather-route
+    service: weather-service
+    paths:
+      - /api/v1/weather
+    strip_path: false
+    methods: [GET, POST]
+
+# ── Consumers ─────────────────────────────────────────────────────
+# Consumers represent API clients. Rate limits are tracked per consumer.
+consumers:
+  - username: demo-client
+    keyauth_credentials:
+      - key: demo-api-key-abc123
+
+  - username: internal-service
+    keyauth_credentials:
+      - key: internal-api-key-xyz789
+
+# ── Plugins ───────────────────────────────────────────────────────
+# Applied globally unless `route` or `service` is specified.
+# Kong's plugin execution order is fixed by internal priority —
+# key-auth always runs before rate-limiting so consumers are
+# resolved before rate limit buckets are assigned.
+plugins:
+  # Prometheus metrics — exposed on Kong's status port (8100).
+  # Scraped by Prometheus at http://kong:8100/metrics
+  - name: prometheus
+    config:
+      status_code_metrics: true
+      latency_metrics: true
+      bandwidth_metrics: true
+      upstream_health_metrics: true
+
+  # API Key authentication — all routes require x-api-key header.
+  # hide_credentials strips the key before forwarding to upstream
+  # so API keys never appear in upstream logs.
+  - name: key-auth
+    config:
+      key_names:
+        - x-api-key
+      hide_credentials: true
+
+  # Rate limiting — uses Redis as the shared counter store so
+  # limits are accurate even with multiple Kong instances.
+  # fault_tolerant: true means if Redis is down, requests pass
+  # through (fail-open). Set to false for stricter production use.
+  - name: rate-limiting
+    config:
+      minute: 60
+      hour: 1000
+      policy: redis
+      redis_host: redis
+      redis_port: 6379
+      redis_timeout: 2000
+      fault_tolerant: true
+      hide_client_headers: false   # Show X-RateLimit-* headers to clients
+
+  # Correlation ID — injects X-Request-ID into every response.
+  # Essential for tracing a request across Kong logs, upstream
+  # service logs, and Loki queries.
+  - name: correlation-id
+    config:
+      header_name: X-Request-ID
+      generator: uuid
+      echo_downstream: true
